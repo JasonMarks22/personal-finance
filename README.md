@@ -12,6 +12,7 @@ An all-in-one personal finance app: budget maker & tracker, bank statement impor
 - **Track the budget.** See budget vs. spent vs. remaining for any month, with over-budget categories flagged.
 - **Net worth calculator.** List assets and debts, update balances, and watch your net worth trend over time.
 - **Dashboard.** Shows income, spending, savings rate, spending by category and the last 6 months at a glance.
+- **Edit anything.** Change any transaction's date, description, account, amount or category right in the table; rename or retype categories; rename accounts; edit learned rules; remove a whole import in one step.
 - **Backups.** Download everything as one file at any time, and restore from it.
 
 ## First-time setup
@@ -72,7 +73,7 @@ js/cloud.js         login, loading and saving with version checks
 js/categorize.js    categories, merchant keywords, auto-categorization
 js/importers.js     CSV / OFX parsing and column detection
 js/app.js           views and interactions
-vendor/             supabase-js 2.120.1 (MIT)
+vendor/             supabase-js 2.120.1 (MIT), Archivo typeface (SIL Open Font License)
 supabase/           database migrations (RLS, 10-account sign-up limit)
 samples/            fake statements for trying it out
 ```

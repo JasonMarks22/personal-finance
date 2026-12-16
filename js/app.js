@@ -29,6 +29,7 @@ function daysSince(iso) { return iso ? (Date.now() - new Date(iso).getTime()) / 
 
 const ASSET_GROUPS = ['Cash', 'Investments', 'Retirement', 'Property', 'Vehicle', 'Other'];
 const LIAB_GROUPS = ['Credit card', 'Mortgage', 'Auto loan', 'Student loan', 'Personal loan', 'Other'];
+const CAT_TYPES = [['expense', 'Spending'], ['savings', 'Savings'], ['income', 'Income'], ['transfer', 'Transfer (left out of totals)']];
 
 // ---------- state ----------
 function defaultState() {
@@ -182,14 +183,14 @@ function banner() {
 
 // ---------- views ----------
 function welcome() {
-  return `<section class="hero card">
-    <h1>Your money, in one place</h1>
-    <p>Import a bank statement and the app sorts your transactions, builds a budget from what you actually spend, and tracks your net worth.</p>
-    <div class="steps">
-      <div><b>1</b><span>Download a CSV or OFX statement from your bank</span></div>
-      <div><b>2</b><span>Import it here. Transactions are categorized automatically</span></div>
-      <div><b>3</b><span>Build your budget from your real spending in one click</span></div>
-    </div>
+  return `<section class="welcome">
+    <h1>Start with one bank statement</h1>
+    <p>Import a statement and the app sorts your transactions into categories, builds a budget from what you actually spend, and keeps track of your net worth.</p>
+    <ol class="steps">
+      <li>Download a CSV or OFX file of your transactions from your bank's website.</li>
+      <li>Import it here. Each transaction gets a category automatically, and you can change any of them.</li>
+      <li>Build a budget from your real spending with one click, then adjust it.</li>
+    </ol>
     <div class="actions">
       <a class="btn primary" href="#import">Import a statement</a>
       <a class="btn" href="#networth">Add accounts for net worth</a>
@@ -209,13 +210,16 @@ function dashboard() {
   const recent = state.transactions.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
 
   return `<header class="view-head"><h1>Dashboard</h1>${monthNav()}</header>
-  <div class="kpis">
-    <div class="kpi card"><span>Income</span><strong class="pos">${money(t.income, true)}</strong></div>
-    <div class="kpi card"><span>Spending</span><strong>${money(t.spending, true)}</strong></div>
-    <div class="kpi card"><span>Saved & invested</span><strong>${money(t.saving, true)}</strong></div>
-    <div class="kpi card"><span>Left over</span><strong class="${net < 0 ? 'neg' : 'pos'}">${money(net, true)}</strong><small>${rate == null ? '' : `Savings rate ${rate}%`}</small></div>
-    <a class="kpi card link" href="#networth"><span>Net worth</span><strong>${money(nw.net, true)}</strong><small>${state.accounts.length ? `${state.accounts.length} accounts` : 'Add your accounts'}</small></a>
+  <div class="sum" aria-label="${monthLabel(ui.month)} summary">
+    <div class="term"><span>Income</span><strong>${money(t.income, true)}</strong></div>
+    <i class="op" aria-hidden="true">−</i>
+    <div class="term"><span>Spending</span><strong>${money(t.spending, true)}</strong></div>
+    <i class="op" aria-hidden="true">−</i>
+    <div class="term"><span>Saved and invested</span><strong>${money(t.saving, true)}</strong></div>
+    <i class="op" aria-hidden="true">=</i>
+    <div class="term total"><span>Left over</span><strong class="${net < 0 ? 'neg' : ''}">${money(net, true)}</strong>${rate == null ? '' : `<small>You kept ${rate}% of your income</small>`}</div>
   </div>
+  <p class="sum-note">${state.accounts.length ? `Net worth <a href="#networth">${money(nw.net, true)}</a> across ${state.accounts.length} account${state.accounts.length === 1 ? '' : 's'}.` : 'Add your accounts on the <a href="#networth">Net worth</a> page to track what you own and owe.'}</p>
   <div class="grid-2">
     <section class="card">
       <h2>Spending by category</h2>
@@ -233,7 +237,7 @@ function dashboard() {
   </div>
   <section class="card">
     <div class="card-head"><h2>Recent transactions</h2><a href="#transactions">See all</a></div>
-    ${recent.length ? `<table class="tx"><tbody>${recent.map(r => `<tr><td class="date">${r.date}</td><td>${esc(r.desc)}</td><td class="muted">${esc(r.category)}</td><td class="num ${r.amount < 0 ? '' : 'pos'}">${money(r.amount)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No transactions yet.</p>'}
+    ${recent.length ? `<div class="scroll-x"><table class="tx recent"><tbody>${recent.map(r => `<tr><td class="date">${r.date}</td><td>${esc(r.desc)}</td><td class="muted">${esc(r.category)}</td><td class="num ${r.amount < 0 ? '' : 'pos'}">${money(r.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No transactions yet.</p>'}
   </section>`;
 }
 
@@ -255,7 +259,7 @@ function barChart() {
 
 function lineChart(points) {
   if (points.length < 2) return '<p class="muted">Your trend appears here once you update balances on two or more days. Each day you change a balance saves a snapshot.</p>';
-  const W = 560, H = 200, px = 8, top = 16, bottom = 170;
+  const W = 1000, H = 240, px = 8, top = 16, bottom = 206;
   const vals = points.map(p => p.net);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (lo === hi) { lo -= 1; hi += 1; }
@@ -287,16 +291,17 @@ function txTable() {
   const shown = list.slice(0, 500);
   const sum = list.reduce((s, t) => s + t.amount, 0);
   return `<table class="tx">
-    <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th><span class="sr">Delete</span></th></tr></thead>
+    <thead><tr><th>Date</th><th>Description and account</th><th>Category</th><th class="num">Amount</th><th><span class="sr">Delete</span></th></tr></thead>
     <tbody>${shown.map(t => `<tr>
-      <td class="date">${t.date}</td>
-      <td>${esc(t.desc)}${t.account ? `<small class="muted block">${esc(t.account)}</small>` : ''}</td>
-      <td><select data-tx-cat="${t.id}" aria-label="Category for ${esc(t.desc)}">${catOptions(t.category)}</select></td>
-      <td class="num ${t.amount < 0 ? '' : 'pos'}">${money(t.amount)}</td>
-      <td><button class="icon-btn subtle" data-action="del-tx" data-id="${t.id}" aria-label="Delete transaction" title="Delete transaction">✕</button></td>
+      <td class="date"><input class="cell date" type="date" required data-tx="${t.id}" data-field="date" value="${t.date}" aria-label="Date"></td>
+      <td><input class="cell" data-tx="${t.id}" data-field="desc" value="${esc(t.desc)}" aria-label="Description">
+        <input class="cell sub" data-tx="${t.id}" data-field="account" value="${esc(t.account || '')}" placeholder="Account" aria-label="Account for ${esc(t.desc)}"></td>
+      <td><select class="cell" data-tx-cat="${t.id}" aria-label="Category for ${esc(t.desc)}">${catOptions(t.category)}</select></td>
+      <td class="num"><input class="cell num ${t.amount < 0 ? '' : 'pos'}" type="number" step="0.01" required data-tx="${t.id}" data-field="amount" value="${t.amount.toFixed(2)}" aria-label="Amount for ${esc(t.desc)}, negative for money out"></td>
+      <td class="act"><button class="icon-btn subtle" data-action="del-tx" data-id="${t.id}" aria-label="Delete transaction ${esc(t.desc)}" title="Delete transaction">✕</button></td>
     </tr>`).join('')}</tbody>
   </table>
-  <p class="muted small table-foot">Showing ${shown.length} of ${list.length} · Net ${money(sum)}</p>`;
+  <p class="muted small table-foot">Showing ${shown.length} of ${list.length}. Net total ${money(sum)}. Click any field to change it. Money out is negative.</p>`;
 }
 
 function transactionsView() {
@@ -318,7 +323,7 @@ function transactionsView() {
       <button class="btn primary">Add transaction</button>
     </form>
   </details>
-  <p class="muted small">Tip: change a category and every other transaction from the same merchant is updated, and future imports remember it.</p>
+  <p class="muted small">Change a category and every other transaction from the same merchant moves with it. Future imports remember the choice.</p>
   <div class="card table-wrap" id="tx-table">${txTable()}</div>`;
 }
 
@@ -335,11 +340,11 @@ function importView() {
     <label class="field">Account name (optional)<input id="imp-account" value="${esc(ui.lastAccount)}" placeholder="e.g. Chase Checking"></label>
     <label class="drop" id="drop">
       <input type="file" id="imp-file" accept=".csv,.ofx,.qfx,.qbo,.txt" multiple>
-      <strong>Choose statement files</strong><span class="muted">or drop them here · CSV, OFX, QFX</span>
+      <strong>Choose statement files</strong><span class="muted">or drop them here (CSV, OFX, QFX)</span>
     </label>
     <p class="muted small">PDF statements can't be read. Almost every bank offers a CSV download next to the PDF.</p>
   </section>
-  ${state.imports.length ? `<section class="card"><h2>Past imports</h2><table class="tx"><tbody>${state.imports.slice().reverse().slice(0, 20).map(i => `<tr><td class="date">${i.date}</td><td>${esc(i.file)}<small class="muted block">${esc(i.account)}</small></td><td class="muted">${i.from} → ${i.to}</td><td class="num">${i.count} added</td></tr>`).join('')}</tbody></table></section>` : ''}`;
+  ${state.imports.length ? `<section class="card"><h2>Past imports</h2><div class="scroll-x"><table class="tx"><tbody>${state.imports.slice().reverse().slice(0, 20).map(i => `<tr><td class="date">${i.date}</td><td>${esc(i.file)}<small class="muted block">${esc(i.account)}</small></td><td class="muted">${i.from ? `${i.from} to ${i.to}` : ''}</td><td class="num">${i.count} added</td><td class="act">${i.id ? `<button class="btn" data-action="del-import" data-id="${esc(i.id)}" aria-label="Remove the transactions from ${esc(i.file)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
 }
 
 function importPreview() {
@@ -353,7 +358,7 @@ function importPreview() {
   const inSum = fresh.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
   const outSum = fresh.filter(t => t.amount < 0).reduce((s, t) => s - t.amount, 0);
 
-  return `<header class="view-head"><h1>Check the import</h1><span class="muted">${esc(p.fileName)}${ui.queue.length ? ` · ${ui.queue.length} more file(s) after this` : ''}</span></header>
+  return `<header class="view-head"><h1>Check the import</h1><span class="muted">${esc(p.fileName)}${ui.queue.length ? `, then ${ui.queue.length} more file${ui.queue.length === 1 ? '' : 's'}` : ''}</span></header>
   <section class="card">
     <div class="row-form">
       <label class="grow">Account name<input data-pending="account" value="${esc(p.account)}"></label>
@@ -363,7 +368,7 @@ function importPreview() {
     ${p.kind === 'csv' ? `<details ${p.map.date < 0 || (p.map.amount < 0 && p.map.debit < 0 && p.map.credit < 0) ? 'open' : ''}><summary>Columns (detected automatically)</summary>
       <div class="row-form">${colSelect('date', 'Date')}${colSelect('desc', 'Description')}${colSelect('amount', 'Amount')}${colSelect('debit', 'Money out')}${colSelect('credit', 'Money in')}</div>
       <p class="muted small">Use Amount for a single +/- column, or Money out and Money in when your bank splits them.</p></details>` : ''}
-    <p class="summary-line"><b>${fresh.length}</b> new · ${rows.length - fresh.length} already imported${skipped ? ` · ${skipped} rows skipped (no date or amount)` : ''} · money in <span class="pos">${money(inSum)}</span> · money out ${money(outSum)}</p>
+    <p class="summary-line"><b>${fresh.length} new</b> transactions, ${rows.length - fresh.length} already imported${skipped ? `, ${skipped} rows skipped because they had no date or amount` : ''}. Money in <span class="pos">${money(inSum)}</span>, money out ${money(outSum)}.</p>
     <p class="muted small">Purchases should show as negative amounts. If they look positive, tick <b>Flip signs</b>.</p>
   </section>
   <section class="card table-wrap">
@@ -389,18 +394,30 @@ function budgetView() {
   const suggestion = s ? `<section class="card highlight">
       <div class="card-head"><h2>Suggested budget</h2><span class="muted small">Average of ${s.months.map(m => monthLabel(m, true)).join(', ')}</span></div>
       <p>Average monthly income: <b>${money(s.income, true)}</b>. Each amount is your average spending, rounded up to the next ${money(10, true)}.</p>
-      <table class="tx"><thead><tr><th>Category</th><th class="num">Avg spent</th><th class="num">Current</th><th class="num">Suggested</th></tr></thead>
-      <tbody>${s.rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num muted">${money(r.avg, true)}</td><td class="num muted">${money(r.current, true)}</td><td class="num"><b>${money(r.suggested, true)}</b></td></tr>`).join('')}</tbody></table>
+      <div class="scroll-x"><table class="tx"><thead><tr><th>Category</th><th class="num">Avg spent</th><th class="num">Current</th><th class="num">Suggested</th></tr></thead>
+      <tbody>${s.rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num muted">${money(r.avg, true)}</td><td class="num muted">${money(r.current, true)}</td><td class="num"><b>${money(r.suggested, true)}</b></td></tr>`).join('')}</tbody></table></div>
       <div class="actions"><button class="btn primary" data-action="apply-suggestion">Use this budget</button><button class="btn" data-action="dismiss-suggestion">Dismiss</button></div>
     </section>` : '';
 
+  const others = state.categories.filter(c => c.type === 'income' || c.type === 'transfer');
+  const nameCell = c => Cat.PROTECTED.includes(c.name)
+    ? `<span title="Built-in category, used by automatic sorting">${esc(c.name)}</span>`
+    : `<input class="cell" data-cat-name="${esc(c.name)}" value="${esc(c.name)}" required aria-label="Name of category ${esc(c.name)}">`;
+  const typeCell = c => Cat.PROTECTED.includes(c.name) ? '' : `<select class="cell sub" data-cat-type="${esc(c.name)}" aria-label="Type of category ${esc(c.name)}">${CAT_TYPES.map(([v, l]) => `<option value="${v}" ${v === c.type ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const delCell = c => Cat.PROTECTED.includes(c.name) ? '' : `<button class="icon-btn subtle" data-action="del-cat" data-name="${esc(c.name)}" aria-label="Delete category ${esc(c.name)}" title="Delete category">✕</button>`;
+
   return `<header class="view-head"><h1>Budget</h1>${monthNav()}</header>
   ${suggestion}
-  <div class="kpis">
-    <div class="kpi card"><span>Expected income</span><input class="kpi-input" type="number" min="0" step="10" data-setting="expectedIncome" value="${expInc || ''}" placeholder="0" aria-label="Expected monthly income"><small>Received ${money(t.income, true)}</small></div>
-    <div class="kpi card"><span>Budgeted</span><strong>${money(budgeted, true)}</strong><small>Spent ${money(spentTotal, true)}</small></div>
-    <div class="kpi card"><span>${left >= 0 ? 'Left to assign' : 'Over-assigned'}</span><strong class="${left < 0 ? 'neg' : 'pos'}">${money(Math.abs(left), true)}</strong></div>
-    <div class="kpi card action"><span>From your history</span><button class="btn primary" data-action="auto-budget" ${state.transactions.length ? '' : 'disabled'}>Auto-build budget</button></div>
+  <div class="sum" aria-label="Budget for ${monthLabel(ui.month)}">
+    <div class="term"><span>Expected income</span><input class="term-input" type="number" min="0" step="10" data-setting="expectedIncome" value="${expInc || ''}" placeholder="0" aria-label="Expected monthly income"><small>${money(t.income, true)} received so far</small></div>
+    <i class="op" aria-hidden="true">−</i>
+    <div class="term"><span>Budgeted</span><strong>${money(budgeted, true)}</strong><small>${money(spentTotal, true)} spent so far</small></div>
+    <i class="op" aria-hidden="true">=</i>
+    <div class="term total"><span>${left >= 0 ? 'Left to assign' : 'Budgeted more than income by'}</span><strong class="${left < 0 ? 'neg' : ''}">${money(Math.abs(left), true)}</strong></div>
+  </div>
+  <div class="actions">
+    <button class="btn" data-action="auto-budget" ${state.transactions.length ? '' : 'disabled'}>Build budget from my spending</button>
+    <span class="muted small">Uses the average of your last 3 full months. You can review it before anything changes.</span>
   </div>
   <section class="card table-wrap">
     <table class="tx budget">
@@ -411,21 +428,26 @@ function budgetView() {
         const rem = b - spent;
         const pct = b ? (spent / b) * 100 : (spent > 0 ? 100 : 0);
         return `<tr>
-          <td>${esc(c.name)}${c.type === 'savings' ? ' <small class="tag">savings</small>' : ''}</td>
-          <td class="num"><input type="number" min="0" step="5" data-budget="${esc(c.name)}" value="${b || ''}" placeholder="0" aria-label="Budget for ${esc(c.name)}"></td>
+          <td><div class="cat-cell">${nameCell(c)}${typeCell(c)}</div></td>
+          <td class="num"><input class="cell num" type="number" min="0" step="5" data-budget="${esc(c.name)}" value="${b || ''}" placeholder="0" aria-label="Budget for ${esc(c.name)}"></td>
           <td class="num">${money(spent, true)}</td>
-          <td class="num ${rem < 0 ? 'neg' : ''}">${b || spent ? money(rem, true) : '<span class="muted">–</span>'}</td>
+          <td class="num ${rem < 0 ? 'neg' : ''}">${b || spent ? money(rem, true) : '<span class="muted">none</span>'}</td>
           <td class="progress-col">${b || spent ? bar(pct, b ? spent > b : spent > 0) : ''}</td>
-          <td>${Cat.PROTECTED.includes(c.name) ? '' : `<button class="icon-btn subtle" data-action="del-cat" data-name="${esc(c.name)}" aria-label="Delete category ${esc(c.name)}" title="Delete category">✕</button>`}</td>
+          <td class="act">${delCell(c)}</td>
         </tr>`;
       }).join('')}</tbody>
     </table>
   </section>
+  ${others.length ? `<section class="card">
+    <h2>Income and transfer categories</h2>
+    <p class="muted small">These aren't budgeted. Transfers, such as paying off a card from checking, are left out of all totals.</p>
+    <table class="tx"><tbody>${others.map(c => `<tr><td><div class="cat-cell">${nameCell(c)}</div></td><td>${typeCell(c) || `<span class="muted small">${c.type === 'income' ? 'Income' : 'Transfer (left out of totals)'}</span>`}</td><td class="act">${delCell(c)}</td></tr>`).join('')}</tbody></table>
+  </section>` : ''}
   <section class="card">
     <h2>Add a category</h2>
     <form id="add-cat" class="row-form">
       <label class="grow">Name<input name="name" required placeholder="e.g. Hobbies"></label>
-      <label>Type<select name="type"><option value="expense">Spending</option><option value="savings">Savings</option><option value="income">Income</option><option value="transfer">Transfer (ignored)</option></select></label>
+      <label>Type<select name="type">${CAT_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label>Monthly budget<input name="budget" type="number" min="0" step="5" placeholder="0"></label>
       <button class="btn primary">Add category</button>
     </form>
@@ -437,22 +459,31 @@ function networthView() {
   const list = kind => {
     const items = state.accounts.filter(a => a.kind === kind);
     if (!items.length) return `<p class="muted">${kind === 'asset' ? 'No assets yet. Add checking, savings, investments, retirement, home or car.' : 'No debts yet. Add credit cards, loans or a mortgage.'}</p>`;
+    const groups = kind === 'asset' ? ASSET_GROUPS : LIAB_GROUPS;
     return `<ul class="acct-list">${items.map(a => `<li>
-      <div><b>${esc(a.name)}</b><small class="muted block">${esc(a.group)}${a.updated ? ` · updated ${a.updated}` : ''}</small></div>
-      <input type="number" step="0.01" data-balance="${a.id}" value="${a.balance}" aria-label="Balance for ${esc(a.name)}">
+      <div>
+        <input class="cell name" data-acct="${a.id}" data-field="name" value="${esc(a.name)}" required aria-label="Name of account ${esc(a.name)}">
+        <div class="acct-meta">
+          <select class="cell sub" data-acct="${a.id}" data-field="group" aria-label="Group for ${esc(a.name)}">${[...new Set([...groups, a.group])].map(g => `<option ${g === a.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+          ${a.updated ? `<span>updated ${a.updated}</span>` : ''}
+        </div>
+      </div>
+      <input class="cell num" type="number" step="0.01" data-balance="${a.id}" value="${(+a.balance || 0).toFixed(2)}" aria-label="Balance for ${esc(a.name)}">
       <button class="icon-btn subtle" data-action="del-acct" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete account">✕</button>
     </li>`).join('')}</ul>`;
   };
   return `<header class="view-head"><h1>Net worth</h1></header>
-  <div class="kpis">
-    <div class="kpi card big"><span>Net worth</span><strong class="${nw.net < 0 ? 'neg' : ''}">${money(nw.net, true)}</strong></div>
-    <div class="kpi card"><span>Assets</span><strong class="pos">${money(nw.assets, true)}</strong></div>
-    <div class="kpi card"><span>Debts</span><strong>${money(nw.liabilities, true)}</strong></div>
+  <div class="sum" aria-label="Net worth">
+    <div class="term"><span>What you own</span><strong>${money(nw.assets, true)}</strong></div>
+    <i class="op" aria-hidden="true">−</i>
+    <div class="term"><span>What you owe</span><strong>${money(nw.liabilities, true)}</strong></div>
+    <i class="op" aria-hidden="true">=</i>
+    <div class="term total"><span>Net worth</span><strong class="${nw.net < 0 ? 'neg' : ''}">${money(nw.net, true)}</strong></div>
   </div>
-  <section class="card"><h2>Over time</h2>${lineChart(state.snapshots)}</section>
+  <section class="card"><h2>Net worth over time</h2>${lineChart(state.snapshots)}</section>
   <div class="grid-2">
-    <section class="card"><h2>Assets · what you own</h2>${list('asset')}</section>
-    <section class="card"><h2>Debts · what you owe</h2>${list('liability')}</section>
+    <section class="card"><h2>What you own</h2>${list('asset')}</section>
+    <section class="card"><h2>What you owe</h2>${list('liability')}</section>
   </div>
   <section class="card">
     <h2>Add an account</h2>
@@ -472,7 +503,7 @@ function dataView() {
   return `<header class="view-head"><h1>Account & data</h1></header>
   <section class="card">
     <h2>Your account</h2>
-    <p class="status-line"><i class="dot ok"></i>Signed in as <b>${esc(user && user.email)}</b>${last ? ` · last saved ${last.toLocaleTimeString()}` : ''}</p>
+    <p class="status-line"><i class="dot ok"></i>Signed in as <b>${esc(user && user.email)}</b>.${last ? ` Last saved at ${last.toLocaleTimeString()}.` : ''}</p>
     <p class="muted small">Your data is stored in your private database and saved automatically after every change. Only your login can read it. You're signed out automatically after ${window.APP_CONFIG.idleMinutes} minutes of inactivity.</p>
     <div class="actions"><button class="btn" data-action="sign-out">Sign out</button></div>
   </section>
@@ -500,7 +531,7 @@ function dataView() {
   </section>
   <section class="card">
     <h2>Learned category rules</h2>
-    ${state.rules.length ? `<table class="tx"><thead><tr><th>When description contains</th><th>Category</th><th><span class="sr">Delete</span></th></tr></thead><tbody>${state.rules.map((r, i) => `<tr><td>${esc(r.match)}</td><td>${esc(r.category)}</td><td><button class="icon-btn subtle" data-action="del-rule" data-i="${i}" aria-label="Delete rule ${esc(r.match)}" title="Delete rule">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted">None yet. When you change a transaction\'s category, a rule is saved here so future imports get it right.</p>'}
+    ${state.rules.length ? `<div class="scroll-x"><table class="tx"><thead><tr><th>When the description contains</th><th>Put it in</th><th><span class="sr">Delete</span></th></tr></thead><tbody>${state.rules.map((r, i) => `<tr><td><input class="cell" data-rule="${i}" data-field="match" value="${esc(r.match)}" required aria-label="Text to match for rule ${i + 1}"></td><td><select class="cell" data-rule="${i}" data-field="category" aria-label="Category for rule ${i + 1}">${catOptions(r.category)}</select></td><td class="act"><button class="icon-btn subtle" data-action="del-rule" data-i="${i}" aria-label="Delete rule ${esc(r.match)}" title="Delete rule">✕</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">None yet. When you change a transaction\'s category, a rule is saved here so future imports get it right.</p>'}
   </section>
   <section class="card danger">
     <h2>Erase everything</h2>
@@ -601,6 +632,49 @@ function setCategory(id, category) {
   }
 }
 
+// Edits made straight in the transactions table. The table isn't redrawn, so tabbing
+// from field to field keeps working; the import fingerprint is left alone, so
+// importing the same statement again still skips edited rows.
+function editTransaction(el, id, field) {
+  const tx = state.transactions.find(t => t.id === id);
+  if (!tx) return;
+  const v = el.value.trim();
+  const revert = msg => { el.value = field === 'amount' ? tx.amount.toFixed(2) : tx[field] || ''; el.setAttribute('aria-invalid', 'true'); toast(msg); };
+  el.removeAttribute('aria-invalid');
+  if (field === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return revert('Enter a full date.');
+    tx.date = v;
+  } else if (field === 'amount') {
+    if (v === '' || !isFinite(+v)) return revert('Enter an amount. Use a minus sign for money out, like -25.00.');
+    tx.amount = round2(+v);
+    el.value = tx.amount.toFixed(2);
+    el.classList.toggle('pos', tx.amount >= 0);
+  } else if (field === 'desc') {
+    if (!v) return revert('A transaction needs a description.');
+    tx.desc = v;
+  } else if (field === 'account') {
+    tx.account = v;
+  } else return;
+  Cloud.save(state);
+}
+
+function renameCategory(el, oldName) {
+  const c = state.categories.find(x => x.name === oldName);
+  const name = el.value.trim();
+  if (!c || name === oldName) return;
+  if (!name) { el.value = oldName; toast('A category needs a name.'); return; }
+  if (state.categories.some(x => x !== c && x.name.toLowerCase() === name.toLowerCase())) {
+    el.value = oldName; toast(`There is already a category called "${name}".`); return;
+  }
+  if (Cat.PROTECTED.includes(oldName)) { el.value = oldName; return; }
+  c.name = name;
+  state.transactions.forEach(t => { if (t.category === oldName) t.category = name; });
+  state.rules.forEach(r => { if (r.category === oldName) r.category = name; });
+  if (ui.filter.cat === oldName) ui.filter.cat = name;
+  save();
+  toast(`Renamed "${oldName}" to "${name}".`);
+}
+
 function download(name, text) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -669,6 +743,17 @@ document.addEventListener('click', e => {
       break;
     }
     case 'del-rule': state.rules.splice(+el.dataset.i, 1); save(); break;
+    case 'del-import': {
+      const imp = state.imports.find(i => i.id === el.dataset.id);
+      if (!imp) return;
+      const n = state.transactions.filter(t => t.importId === imp.id).length;
+      if (!confirm(`Remove the import of "${imp.file}"? This deletes the ${n} transaction${n === 1 ? '' : 's'} it added, including any edits you made to them.`)) return;
+      state.transactions = state.transactions.filter(t => t.importId !== imp.id);
+      state.imports = state.imports.filter(i => i !== imp);
+      save();
+      toast(`Removed ${n} transaction${n === 1 ? '' : 's'} from ${imp.file}.`);
+      break;
+    }
     case 'go-data': location.hash = 'data'; break;
     case 'export': {
       state.lastExport = new Date().toISOString();
@@ -694,7 +779,27 @@ document.addEventListener('change', e => {
   const el = e.target;
   const d = el.dataset;
   if (d.txCat) setCategory(d.txCat, el.value);
-  else if (d.filter) { ui.filter[d.filter] = el.value; $('#tx-table').innerHTML = txTable(); }
+  else if (d.tx) editTransaction(el, d.tx, d.field);
+  else if (d.catName) renameCategory(el, d.catName);
+  else if (d.catType) {
+    const c = state.categories.find(x => x.name === d.catType);
+    if (c && CAT_TYPES.some(([v]) => v === el.value)) { c.type = el.value; save(); }
+  } else if (d.acct) {
+    const a = state.accounts.find(x => x.id === d.acct);
+    const v = el.value.trim();
+    if (!a) return;
+    if (!v) { el.value = a[d.field]; toast('An account needs a name.'); return; }
+    if (d.field === 'name' || d.field === 'group') { a[d.field] = v; Cloud.save(state); }
+  } else if (d.rule) {
+    const r = state.rules[+d.rule];
+    if (!r) return;
+    if (d.field === 'match') {
+      const m = Cat.norm(el.value);
+      if (!m) { el.value = r.match; toast('A rule needs some text to match.'); return; }
+      r.match = m; el.value = m;
+    } else if (d.field === 'category') r.category = el.value;
+    Cloud.save(state);
+  } else if (d.filter) { ui.filter[d.filter] = el.value; $('#tx-table').innerHTML = txTable(); }
   else if (d.budget) {
     const c = state.categories.find(x => x.name === d.budget);
     if (c) c.budget = Math.max(0, +el.value || 0);
