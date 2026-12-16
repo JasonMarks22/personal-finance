@@ -27,8 +27,25 @@
   --track: #dbe6dd;
   color-scheme: light;
 }
+/* Dark colours: chosen in the app (data-theme="dark"), or following the device when set to Automatic. */
+:root[data-theme="dark"] {
+  --paper: #0d1611;
+  --sheet: #132019;
+  --field: #0f1a14;
+  --ink: #e1ebe4;
+  --ink-2: #9cb2a4;
+  --rule: #24362b;
+  --rule-2: #3e5d49;
+  --accent: #72c99a;
+  --accent-ink: #0d1611;
+  --accent-wash: #1a3325;
+  --red: #f28b82;
+  --amber: #e0a84a;
+  --track: #20302a;
+  color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --paper: #0d1611;
     --sheet: #132019;
     --field: #0f1a14;
@@ -45,6 +62,18 @@
     color-scheme: dark;
   }
 }
+
+/* Light / Dark / Automatic switch */
+.theme-switch { display: flex; border: 1px solid var(--rule-2); border-radius: 4px; overflow: hidden; width: max-content; }
+.theme-switch button {
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-2);
+  background: transparent; border: 0; padding: 6px 12px; cursor: pointer;
+}
+.theme-switch button + button { border-left: 1px solid var(--rule-2); }
+.theme-switch button:hover { color: var(--ink); background: var(--accent-wash); }
+.theme-switch button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.side .theme-switch { margin: auto 24px 0; }
+.side .theme-switch + .save-status { margin-top: 0; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -163,6 +192,7 @@ input[type="checkbox"] { height: auto; accent-color: var(--accent); }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); height: 38px; align-self: flex-end; }
 label.btn { flex-direction: row; font-size: 15px; color: var(--ink); }
+.label { display: block; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
 .field { max-width: 360px; margin-bottom: 16px; }
 .row-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .row-form .grow { flex: 1 1 200px; }
@@ -281,7 +311,7 @@ table.tx { width: 100%; border-collapse: collapse; font-variant-numeric: tabular
   .nav { flex-direction: row; }
   .nav a, .nav a:first-child { height: 46px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; }
   .nav a.active { border-bottom-color: var(--accent); background: transparent; }
-  .save-status { display: none; }
+  .save-status, .side .theme-switch { display: none; }
   main { padding: 24px 16px 64px; gap: 20px; }
   .card { padding: 16px; }
   .table-wrap { padding: 4px 12px; }

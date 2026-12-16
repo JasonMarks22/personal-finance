@@ -503,7 +503,7 @@ function dataView() {
   return `<header class="view-head"><h1>Account & data</h1></header>
   <section class="card">
     <h2>Your account</h2>
-    <p class="status-line"><i class="dot ok"></i>Signed in as <b>${esc(user && user.email)}</b>.${last ? ` Last saved at ${last.toLocaleTimeString()}.` : ''}</p>
+    <p class="status-line"><i class="dot ok"></i><span>Signed in as <b>${esc(user && user.email)}</b>.${last ? ` Last saved at ${last.toLocaleTimeString()}.` : ''}</span></p>
     <p class="muted small">Your data is stored in your private database and saved automatically after every change. Only your login can read it. You're signed out automatically after ${window.APP_CONFIG.idleMinutes} minutes of inactivity.</p>
     <div class="actions"><button class="btn" data-action="sign-out">Sign out</button></div>
   </section>
@@ -526,6 +526,7 @@ function dataView() {
   <section class="card">
     <h2>Settings</h2>
     <div class="row-form">
+      <div><span class="label">Colours</span>${Theme.switchHtml()}</div>
       <label>Currency<select data-setting="currency">${['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'INR', 'JPY', 'MXN'].map(c => `<option ${c === state.settings.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     </div>
   </section>
@@ -932,6 +933,7 @@ function renderAuth() {
       <button class="btn primary" ${authUi.busy ? 'disabled' : ''}>${authUi.busy ? 'Please wait…' : submit}</button>
     </form>
     <div class="auth-links">${links}</div>
+    ${Theme.switchHtml()}
   </div>`;
 }
 
