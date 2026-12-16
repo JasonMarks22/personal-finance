@@ -17,8 +17,8 @@ An all-in-one personal finance app: budget maker & tracker, bank statement impor
 ## First-time setup
 
 1. Open the app link and choose **First time here? Create your account**.
-2. Confirm your email from the link Supabase sends, then sign in.
-3. That's it. Sign-ups are now closed: the database only ever allows **one** account (yours).
+2. Use any address in email format (email confirmation is off) and a password of at least 10 characters. You're signed straight in.
+3. Up to **10** accounts can exist; after that the database refuses new sign-ups. Each person sees only their own data.
 
 ## Security
 
@@ -73,6 +73,6 @@ js/categorize.js    categories, merchant keywords, auto-categorization
 js/importers.js     CSV / OFX parsing and column detection
 js/app.js           views and interactions
 vendor/             supabase-js 2.120.1 (MIT)
-supabase/           database migrations (RLS, owner-only sign-up)
+supabase/           database migrations (RLS, 10-account sign-up limit)
 samples/            fake statements for trying it out
 ```

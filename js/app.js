@@ -789,7 +789,7 @@ function friendlyAuthError(e) {
   const m = (e && e.message) || String(e);
   if (/invalid login credentials/i.test(m)) return 'That email and password don\'t match. Try again or reset your password.';
   if (/email not confirmed/i.test(m)) return 'Confirm your email first. Check your inbox for the link.';
-  if (/database error saving new user|sign-ups are closed/i.test(m)) return 'Sign-ups are closed. This app already has its owner account.';
+  if (/database error saving new user|sign-ups are closed/i.test(m)) return 'Sign-ups are closed. This app already has its maximum of 10 accounts.';
   if (/rate limit|too many/i.test(m)) return 'Too many attempts. Wait a few minutes and try again.';
   if (/failed to fetch|network/i.test(m)) return 'Can\'t reach the server. Check your internet connection.';
   return m;
@@ -820,7 +820,7 @@ function renderAuth() {
   $('#auth').innerHTML = `<div class="auth-card card">
     <div class="brand"><span class="logo" aria-hidden="true"></span>Personal Finance</div>
     <h1>${title}</h1>
-    ${m === 'signup' ? '<p class="muted small">Only one account can be created for this app. It becomes the owner account, and sign-ups close after that.</p>' : ''}
+    ${m === 'signup' ? '<p class="muted small">Up to 10 people can have an account, and each person sees only their own data. Write down your email and password: password reset emails cannot reach a made-up address.</p>' : ''}
     ${authUi.err ? `<p class="form-error" role="alert">${esc(authUi.err)}</p>` : ''}
     ${authUi.msg ? `<p class="form-ok" role="status">${esc(authUi.msg)}</p>` : ''}
     <form id="auth-form" class="auth-form">${fields}
