@@ -1,6 +1,10 @@
 # Personal Finance
 
-An all-in-one personal finance tool that runs entirely in your browser. Nothing is uploaded anywhere.
+An all-in-one personal finance app: budget maker & tracker, bank statement import and net worth calculator. You sign in to see your data from any device.
+
+**Open the app:** https://jasonmarks22.github.io/personal-finance/
+
+## Features
 
 - **Import bank statements.** CSV, OFX or QFX from any bank or credit card. Columns, date format and sign conventions are detected automatically. Re-importing the same file skips duplicates.
 - **Auto-categorize.** Hundreds of merchant keywords cover groceries, dining, rent, utilities, subscriptions and more. Change one transaction's category and every other transaction from that merchant follows. Future imports remember it too.
@@ -8,47 +12,67 @@ An all-in-one personal finance tool that runs entirely in your browser. Nothing 
 - **Track the budget.** See budget vs. spent vs. remaining for any month, with over-budget categories flagged.
 - **Net worth calculator.** List assets and debts, update balances, and watch your net worth trend over time.
 - **Dashboard.** Shows income, spending, savings rate, spending by category and the last 6 months at a glance.
+- **Backups.** Download everything as one file at any time, and restore from it.
 
-## Run it
+## First-time setup
 
-No install and no build step. Pick one:
+1. Open the app link and choose **First time here? Create your account**.
+2. Confirm your email from the link Supabase sends, then sign in.
+3. That's it. Sign-ups are now closed: the database only ever allows **one** account (yours).
 
-1. **Simplest:** double-click `index.html` to open it in Chrome or Edge.
-2. **Local server:** `npx serve .` or `python -m http.server`, then open the URL it prints.
+## Security
 
-Try it with the files in `samples/`.
+| Protection | How |
+| --- | --- |
+| Only you can read your data | Postgres row-level security: every query is limited to the signed-in user's own row. Anonymous visitors get "permission denied". |
+| No one else can sign up | A database trigger refuses every account after the first one. |
+| No secrets in this repo | The app only contains Supabase's *publishable* key, which is designed to be public. RLS does the protecting. Never add a `service_role` / secret key. |
+| Script injection (XSS) blocked | Everything displayed is HTML-escaped, and a strict Content-Security-Policy only allows scripts that ship with the app. No inline scripts and no third-party CDNs; `supabase-js` is vendored in `vendor/`, verified against the npm registry checksum. |
+| Unattended screens | Automatic sign-out after 30 minutes of inactivity. Signing out clears your data from the page. |
+| Two devices editing at once | Every save carries a version number. A stale tab can't overwrite newer data; it asks you to reload instead. |
+| Data hygiene | `.gitignore` blocks statements (`*.csv`, `*.ofx`, `*.qfx`) and data files (`*.json`) from being committed. Search engines are asked not to index the app. |
 
-## Getting statements from your bank
+Supabase's security advisor reports no issues for this project.
 
-Log in, open the account, and look for **Download transactions**, **Export** or **Download activity**. Choose **CSV**, or **OFX / QFX / Quicken** if CSV isn't offered. PDF statements aren't supported, but nearly every bank offers CSV next to the PDF.
+## How it's built
+
+- **Hosting:** GitHub Pages serves the static files from `main`.
+- **Login + database:** Supabase (free tier). Your data is one JSON document in `public.finance_data`. The setup SQL is in `supabase/migrations/`.
+- **Keep-alive:** free Supabase projects pause after 7 days without use. `.github/workflows/keepalive.yml` pings a harmless function every 3 days. GitHub turns off scheduled workflows after 60 days with no commits; if that happens, re-enable it in the **Actions** tab.
+
+### Querying your data with SQL
+
+In the Supabase dashboard's SQL editor, or pgAdmin connected with the database connection string:
+
+```sql
+select date, description, amount, category
+from public.my_transactions
+order by date desc;
+```
+
+## Bank statements
+
+Log in to your bank, open the account, and look for **Download transactions** or **Export**. Choose **CSV**, or **OFX / QFX / Quicken**. PDF statements aren't supported.
 
 Import checking and credit card statements both. Card payments from checking are categorized as **Transfers** and ignored in spending totals, so purchases aren't counted twice.
 
-## Where your data is stored
+## Development
 
-| Layer | What it does |
-| --- | --- |
-| Browser storage | Always on. Every change saves instantly and survives closing the browser. Lost if you clear site data. |
-| **Data file (recommended)** | *Data & backup → Auto-save to a file.* Every change is also written to a JSON file you choose (Chrome/Edge). Put it in your **OneDrive / Google Drive / Dropbox** folder for a free cloud backup that syncs between computers. |
-| Backups | *Download backup* saves a dated copy. *Restore from backup* loads one back. |
-
-> ⚠️ Never commit your real data file or bank statements to this repo. `.gitignore` already excludes `*.csv`, `*.ofx`, `*.qfx` and `*.json` outside `samples/`.
-
-## Tests
+No build step. Serve the folder with any static server (for example `npx serve .`) and open it.
 
 ```
-node tests/importers.test.js
+node tests/importers.test.js     # parser and categorizer tests
 ```
 
-## Project layout
-
 ```
-index.html          app shell
+index.html          app shell + Content-Security-Policy
 css/styles.css      styles (light + dark mode)
+js/config.js        Supabase URL + publishable key (public by design)
+js/cloud.js         login, loading and saving with version checks
 js/categorize.js    categories, merchant keywords, auto-categorization
 js/importers.js     CSV / OFX parsing and column detection
-js/storage.js       browser storage, linked data file, backups
 js/app.js           views and interactions
+vendor/             supabase-js 2.120.1 (MIT)
+supabase/           database migrations (RLS, owner-only sign-up)
 samples/            fake statements for trying it out
-tests/              parser and categorizer tests
 ```

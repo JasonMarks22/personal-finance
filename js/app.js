@@ -1,5 +1,5 @@
 /* Personal Finance Hub: budget maker & tracker, statement import, net worth. */
-/* global Store, Importers, Cat */
+/* global Cloud, Importers, Cat */
 'use strict';
 
 // ---------- helpers ----------
@@ -47,14 +47,28 @@ function defaultState() {
 }
 function migrate(s) {
   const d = defaultState();
-  if (!s || typeof s !== 'object') return d;
-  return Object.assign(d, s, { settings: Object.assign(d.settings, s.settings || {}) });
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return d;
+  const out = Object.assign(d, s, { settings: Object.assign(d.settings, typeof s.settings === 'object' && s.settings ? s.settings : {}) });
+  // Defend against malformed or hand-edited backups.
+  for (const k of ['categories', 'rules', 'transactions', 'accounts', 'snapshots', 'imports']) {
+    if (!Array.isArray(out[k])) out[k] = defaultState()[k];
+  }
+  out.transactions = out.transactions.filter(t => t && typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && isFinite(t.amount))
+    .map(t => ({ ...t, desc: String(t.desc || ''), category: String(t.category || 'Uncategorized'), amount: +t.amount }));
+  out.categories = out.categories.filter(c => c && typeof c.name === 'string' && ['income', 'expense', 'savings', 'transfer'].includes(c.type));
+  if (!out.categories.some(c => c.name === 'Uncategorized')) out.categories.push({ name: 'Uncategorized', type: 'expense', budget: 0 });
+  out.accounts = out.accounts.filter(a => a && typeof a.name === 'string' && (a.kind === 'asset' || a.kind === 'liability'));
+  out.rules = out.rules.filter(r => r && typeof r.match === 'string' && r.match && typeof r.category === 'string');
+  if (!/^[A-Z]{3}$/.test(out.settings.currency)) out.settings.currency = 'USD';
+  return out;
 }
 
-let state = migrate(Store.load());
-const ui = { view: 'dashboard', month: thisMonth(), filter: { q: '', cat: '', month: '' }, pending: null, queue: [], suggestion: null, justImported: 0, lastAccount: '' };
+let state = defaultState();
+let user = null; // signed-in Supabase user
+const freshUi = () => ({ view: 'dashboard', month: thisMonth(), filter: { q: '', cat: '', month: '' }, pending: null, queue: [], suggestion: null, justImported: 0, lastAccount: '' });
+let ui = freshUi();
 
-function save() { Store.save(state); render(); }
+function save() { Cloud.save(state); render(); }
 
 function toast(msg) {
   const el = $('#toast');
@@ -150,20 +164,18 @@ function bar(pct, over) {
 }
 
 function banner() {
-  const st = Store.status();
-  if (st === 'needs-permission') {
-    return `<div class="banner"><span>Your data file <b>${esc(Store.fileName())}</b> is linked. Your browser needs permission again to keep saving to it.</span>
-      <button class="btn primary" data-action="reconnect">Reconnect data file</button></div>`;
+  const st = Cloud.status();
+  if (st === 'conflict') {
+    return `<div class="banner warn" role="alert"><span>Your data was changed in another tab or on another device. Reload to get the latest version. Your most recent change here was not saved.</span>
+      <button class="btn primary" data-action="reload">Reload</button></div>`;
   }
-  if (st === 'error') {
-    return `<div class="banner warn"><span>Saving to your data file failed. Your data is still saved in this browser.</span>
-      <button class="btn" data-action="go-data">Fix storage</button></div>`;
+  if (st === 'error' || st === 'offline') {
+    return `<div class="banner warn" role="alert"><span>${st === 'offline' ? 'You are offline.' : 'Saving failed.'} Your changes will save when the connection is back. Keep this tab open.</span></div>`;
   }
   const hasData = state.transactions.length || state.accounts.length;
-  if (hasData && st !== 'linked' && daysSince(state.lastExport) > 14) {
-    return `<div class="banner"><span>Your data is saved in this browser only. Clearing browser data would erase it.${state.lastExport ? '' : ' You have no backup yet.'}</span>
-      <span class="banner-actions">${Store.status() === 'none' ? '<button class="btn primary" data-action="link-file">Auto-save to a file</button>' : ''}
-      <button class="btn" data-action="export">Download backup</button></span></div>`;
+  if (hasData && daysSince(state.lastExport) > 30) {
+    return `<div class="banner"><span>Your data is safely saved to your account. Once a month it's worth also downloading a backup, for example into your Google Drive folder.</span>
+      <button class="btn" data-action="export">Download backup</button></div>`;
   }
   return '';
 }
@@ -182,7 +194,7 @@ function welcome() {
       <a class="btn primary" href="#import">Import a statement</a>
       <a class="btn" href="#networth">Add accounts for net worth</a>
     </div>
-    <p class="muted small">Everything stays on this computer. Nothing is uploaded anywhere.</p>
+    <p class="muted small">Your data is private to your account. Only you can see it.</p>
   </section>`;
 }
 
@@ -456,29 +468,25 @@ function networthView() {
 }
 
 function dataView() {
-  const st = Store.status();
-  const statusText = {
-    linked: `Auto-saving to <b>${esc(Store.fileName())}</b>${Store.lastWrite() ? ` · last saved ${Store.lastWrite().toLocaleTimeString()}` : ''}`,
-    'needs-permission': `Linked to <b>${esc(Store.fileName())}</b>. Reconnect to keep saving to it.`,
-    error: 'Saving to the linked file failed. Link it again below.',
-    none: 'Saved in this browser only.',
-    unsupported: 'Saved in this browser only. Your browser can\'t auto-save to a file. Use Chrome or Edge for that, or download backups.',
-  }[st];
-  return `<header class="view-head"><h1>Data & backup</h1></header>
+  const last = Cloud.lastSaved();
+  return `<header class="view-head"><h1>Account & data</h1></header>
   <section class="card">
-    <h2>Where your data lives</h2>
-    <p class="status-line"><i class="dot ${st === 'linked' ? 'ok' : 'warn'}"></i>${statusText}</p>
-    <p>Your data is always saved in this browser right away. For safety, also keep it in a file. Save the file inside your <b>OneDrive</b>, <b>Google Drive</b> or <b>Dropbox</b> folder and you get a free cloud backup that syncs to your other computers.</p>
-    <div class="actions">
-      ${st === 'needs-permission' ? '<button class="btn primary" data-action="reconnect">Reconnect data file</button>' : ''}
-      ${st !== 'unsupported' ? `<button class="btn ${st === 'linked' ? '' : 'primary'}" data-action="link-file">${st === 'linked' ? 'Save to a different file' : 'Auto-save to a file'}</button>
-      <button class="btn" data-action="open-file">Open an existing data file</button>` : ''}
-      ${st === 'linked' || st === 'needs-permission' || st === 'error' ? '<button class="btn" data-action="unlink-file">Stop using this file</button>' : ''}
-    </div>
+    <h2>Your account</h2>
+    <p class="status-line"><i class="dot ok"></i>Signed in as <b>${esc(user && user.email)}</b>${last ? ` · last saved ${last.toLocaleTimeString()}` : ''}</p>
+    <p class="muted small">Your data is stored in your private database and saved automatically after every change. Only your login can read it. You're signed out automatically after ${window.APP_CONFIG.idleMinutes} minutes of inactivity.</p>
+    <div class="actions"><button class="btn" data-action="sign-out">Sign out</button></div>
+  </section>
+  <section class="card">
+    <h2>Change password</h2>
+    <form id="change-pw" class="row-form">
+      <label class="grow">New password<input type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+      <label class="grow">Repeat new password<input type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>
+      <button class="btn primary">Change password</button>
+    </form>
   </section>
   <section class="card">
     <h2>Backups</h2>
-    <p>Download a copy of everything as one file. ${state.lastExport ? `Last backup: ${new Date(state.lastExport).toLocaleDateString()}.` : 'No backups yet.'}</p>
+    <p>Download a copy of everything as one file. Saving it into your Google Drive folder gives you a second copy that doesn't depend on the database. ${state.lastExport ? `Last backup: ${new Date(state.lastExport).toLocaleDateString()}.` : 'No backups yet.'}</p>
     <div class="actions">
       <button class="btn primary" data-action="export">Download backup</button>
       <label class="btn">Restore from backup<input type="file" id="restore-file" accept=".json" hidden></label>
@@ -496,7 +504,7 @@ function dataView() {
   </section>
   <section class="card danger">
     <h2>Erase everything</h2>
-    <p>Deletes all transactions, budgets and accounts from this browser. A linked data file is not touched.</p>
+    <p>Permanently deletes all transactions, budgets and accounts from your account. Download a backup first if you might want them back.</p>
     <button class="btn danger" data-action="erase">Erase all data</button>
   </section>`;
 }
@@ -504,11 +512,18 @@ function dataView() {
 const VIEWS = { dashboard, transactions: transactionsView, import: importView, budget: budgetView, networth: networthView, data: dataView };
 
 function renderStatus() {
-  const st = Store.status();
-  $('#save-status').innerHTML = st === 'linked'
-    ? `<i class="dot ok"></i>Auto-saving to file`
-    : st === 'needs-permission' ? '<i class="dot warn"></i>File needs reconnecting'
-      : '<i class="dot warn"></i>Saved in browser';
+  const st = Cloud.status();
+  const text = { saved: 'All changes saved', saving: 'Saving…', error: 'Not saved, retrying', offline: 'Offline, not saved', conflict: 'Reload needed' }[st];
+  $('#save-status').innerHTML = `<i class="dot ${st === 'saved' ? 'ok' : 'warn'}"></i>${text}`;
+  const prev = render.lastStatus;
+  render.lastStatus = st;
+  // Show or clear the warning banner when the save status changes to or from a problem.
+  if (user && (st === 'conflict' || st === 'error' || st === 'offline' || prev === 'conflict' || prev === 'error' || prev === 'offline') && st !== prev) {
+    const b = $('#app > .banner');
+    const html = banner();
+    if (b) b.outerHTML = html || '';
+    else if (html) $('#app').insertAdjacentHTML('afterbegin', html);
+  }
 }
 
 function render() {
@@ -560,7 +575,7 @@ function doImport() {
   ui.justImported += fresh.length;
   ui.lastAccount = p.account;
   if (dates.length) ui.month = dates[dates.length - 1].slice(0, 7);
-  Store.save(state);
+  Cloud.save(state);
   toast(`Imported ${fresh.length} transactions from ${p.fileName}.`);
   nextFile();
 }
@@ -579,7 +594,7 @@ function setCategory(id, category) {
       if (t !== tx && !t.manual && Cat.merchantKey(t.desc) === key && t.category !== category) { t.category = category; n++; }
     }
   }
-  Store.save(state);
+  Cloud.save(state);
   if (n) {
     toast(`Also moved ${n} other "${key}" transaction${n === 1 ? '' : 's'} to ${category}.`);
     $('#tx-table').innerHTML = txTable();
@@ -617,7 +632,7 @@ document.addEventListener('click', e => {
     case 'clear-filters': ui.filter = { q: '', cat: '', month: '' }; render(); break;
     case 'del-tx': {
       state.transactions = state.transactions.filter(t => t.id !== el.dataset.id);
-      Store.save(state);
+      Cloud.save(state);
       $('#tx-table').innerHTML = txTable();
       break;
     }
@@ -661,26 +676,15 @@ document.addEventListener('click', e => {
       save();
       break;
     }
-    case 'link-file': guard(async () => { await Store.createFile(state); render(); toast('Now auto-saving to your data file.'); }); break;
-    case 'open-file': guard(async () => {
-      const hasData = state.transactions.length || state.accounts.length;
-      if (hasData && !confirm('Opening a data file replaces what is in this browser with the file\'s contents. Continue?')) return;
-      const data = await Store.openFile();
-      if (data) adopt(data); else { Store.save(state); render(); }
-      toast('Data file opened. Changes now save to it.');
-    }); break;
-    case 'reconnect': guard(async () => {
-      const data = await Store.reconnect();
-      if (data && data.savedAt && (!state.savedAt || data.savedAt > state.savedAt)) adopt(data); else { Store.save(state); render(); }
-    }); break;
-    case 'unlink-file': guard(async () => { await Store.unlink(); render(); }); break;
+    case 'reload': location.reload(); break;
+    case 'sign-out': guard(() => signOut()); break;
+    case 'auth-mode': authUi.mode = el.dataset.mode; authUi.msg = ''; authUi.err = ''; renderAuth(); break;
     case 'erase': {
-      if (!confirm('Erase all transactions, budgets and accounts from this browser? This cannot be undone.')) return;
-      Store.erase();
+      if (prompt('This permanently deletes all your transactions, budgets and accounts. Type ERASE to confirm.') !== 'ERASE') return;
       state = defaultState();
-      ui.suggestion = null; ui.pending = null;
+      ui = freshUi();
       save();
-      toast('All data erased from this browser.');
+      toast('All data erased.');
       break;
     }
   }
@@ -730,6 +734,13 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
   const v = Object.fromEntries(new FormData(f));
+  if (f.id === 'auth-form') { submitAuth(v); return; }
+  if (f.id === 'change-pw') {
+    if (v.password !== v.confirm) { toast('The two passwords don\'t match.'); return; }
+    guard(async () => { await Cloud.updatePassword(v.password); f.reset(); toast('Password changed.'); });
+    return;
+  }
+  if (!user) return;
   if (f.id === 'add-tx') {
     const amount = round2(Math.abs(+v.amount) * (v.dir === 'in' ? 1 : -1));
     state.transactions.push({ id: uid(), date: v.date, desc: v.desc.trim(), amount, category: v.category, account: 'Manual', fp: `manual|${uid()}`, manual: true });
@@ -761,6 +772,7 @@ document.addEventListener('drop', e => {
 });
 
 function route() {
+  if (!user) return;
   const v = location.hash.slice(1);
   ui.view = VIEWS[v] ? v : 'dashboard';
   if (ui.view !== 'import') ui.justImported = 0;
@@ -768,12 +780,151 @@ function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
-document.addEventListener('store-status', renderStatus);
+document.addEventListener('cloud-status', () => { if (user) renderStatus(); });
+
+// ---------- login ----------
+const authUi = { mode: 'signin', msg: '', err: '', busy: false, email: '' };
+
+function friendlyAuthError(e) {
+  const m = (e && e.message) || String(e);
+  if (/invalid login credentials/i.test(m)) return 'That email and password don\'t match. Try again or reset your password.';
+  if (/email not confirmed/i.test(m)) return 'Confirm your email first. Check your inbox for the link.';
+  if (/database error saving new user|sign-ups are closed/i.test(m)) return 'Sign-ups are closed. This app already has its owner account.';
+  if (/rate limit|too many/i.test(m)) return 'Too many attempts. Wait a few minutes and try again.';
+  if (/failed to fetch|network/i.test(m)) return 'Can\'t reach the server. Check your internet connection.';
+  return m;
+}
+
+function renderAuth() {
+  const m = authUi.mode;
+  const title = { signin: 'Sign in', signup: 'Create your account', reset: 'Reset your password', newpass: 'Choose a new password' }[m];
+  const emailField = `<label>Email<input type="email" name="email" autocomplete="username" value="${esc(authUi.email)}" required ${authUi.email ? '' : 'autofocus'}></label>`;
+  const fields = {
+    signin: `${emailField}
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>`,
+    signup: `${emailField}
+      <label>Password<input type="password" name="password" autocomplete="new-password" minlength="10" required><small class="muted">At least 10 characters</small></label>
+      <label>Repeat password<input type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>`,
+    reset: emailField,
+    newpass: `<label>New password<input type="password" name="password" autocomplete="new-password" minlength="10" required autofocus></label>
+      <label>Repeat new password<input type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>`,
+  }[m];
+  const submit = { signin: 'Sign in', signup: 'Create account', reset: 'Send reset link', newpass: 'Save new password' }[m];
+  const links = {
+    signin: `<button type="button" class="link-btn" data-action="auth-mode" data-mode="reset">Forgot password?</button>
+      <button type="button" class="link-btn" data-action="auth-mode" data-mode="signup">First time here? Create your account</button>`,
+    signup: '<button type="button" class="link-btn" data-action="auth-mode" data-mode="signin">Already have an account? Sign in</button>',
+    reset: '<button type="button" class="link-btn" data-action="auth-mode" data-mode="signin">Back to sign in</button>',
+    newpass: '',
+  }[m];
+  $('#auth').innerHTML = `<div class="auth-card card">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Personal Finance</div>
+    <h1>${title}</h1>
+    ${m === 'signup' ? '<p class="muted small">Only one account can be created for this app. It becomes the owner account, and sign-ups close after that.</p>' : ''}
+    ${authUi.err ? `<p class="form-error" role="alert">${esc(authUi.err)}</p>` : ''}
+    ${authUi.msg ? `<p class="form-ok" role="status">${esc(authUi.msg)}</p>` : ''}
+    <form id="auth-form" class="auth-form">${fields}
+      <button class="btn primary" ${authUi.busy ? 'disabled' : ''}>${authUi.busy ? 'Please wait…' : submit}</button>
+    </form>
+    <div class="auth-links">${links}</div>
+  </div>`;
+}
+
+async function submitAuth(v) {
+  const m = authUi.mode;
+  if ((m === 'signup' || m === 'newpass') && v.password !== v.confirm) {
+    authUi.err = 'The two passwords don\'t match.'; renderAuth(); return;
+  }
+  if (v.email) authUi.email = v.email.trim();
+  authUi.busy = true; authUi.err = ''; authUi.msg = ''; renderAuth();
+  try {
+    if (m === 'signin') await Cloud.signIn(v.email.trim(), v.password);
+    else if (m === 'signup') {
+      const s = await Cloud.signUp(v.email.trim(), v.password);
+      if (!s) { authUi.mode = 'signin'; authUi.msg = 'Account created. Check your email and click the confirmation link, then sign in here.'; }
+    } else if (m === 'reset') {
+      await Cloud.resetPassword(v.email.trim());
+      authUi.msg = 'If that email has an account, a reset link is on its way. Open it on this device.';
+    } else if (m === 'newpass') {
+      await Cloud.updatePassword(v.password);
+      authUi.mode = 'signin';
+      toast('Password updated.');
+      await enterApp((await Cloud.session()).user, true);
+    }
+  } catch (e) {
+    authUi.err = friendlyAuthError(e);
+  }
+  authUi.busy = false;
+  if (!user) renderAuth();
+}
+
+function showAuth() {
+  document.body.classList.add('signed-out');
+  $('#app').innerHTML = '';
+  renderAuth();
+}
+
+async function enterApp(u, afterNewPassword) {
+  if (user && user.id === u.id) return;
+  if (authUi.mode === 'newpass' && !afterNewPassword) return; // finish setting the new password first
+  user = u;
+  document.body.classList.remove('signed-out');
+  $('#auth').innerHTML = '';
+  $('#app').innerHTML = '<p class="muted loading">Loading your data…</p>';
+  try {
+    const data = await Cloud.load(u.id);
+    state = migrate(data);
+  } catch (e) {
+    console.error(e);
+    $('#app').innerHTML = `<div class="banner warn" role="alert"><span>Couldn't load your data: ${esc(friendlyAuthError(e))}</span><button class="btn primary" data-action="reload">Try again</button></div>`;
+    return;
+  }
+  ui = freshUi();
+  route();
+}
+
+async function signOut(reason) {
+  await Cloud.signOut();
+  user = null;
+  state = defaultState(); // drop the data from memory
+  ui = freshUi();
+  authUi.mode = 'signin';
+  authUi.msg = reason || '';
+  authUi.err = '';
+  history.replaceState(null, '', location.pathname);
+  showAuth();
+}
+
+// Sign out after a period of inactivity, so an unattended screen doesn't stay open.
+let lastActivity = Date.now();
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
+setInterval(() => {
+  if (user && Date.now() - lastActivity > window.APP_CONFIG.idleMinutes * 60000) {
+    signOut(`You were signed out after ${window.APP_CONFIG.idleMinutes} minutes of inactivity.`);
+  }
+}, 30000);
 
 (async function start() {
-  route();
-  const fileData = await Store.init();
-  if (fileData && fileData.savedAt && (!state.savedAt || fileData.savedAt > state.savedAt)) adopt(fileData);
-  else if (Store.status() === 'linked') Store.save(state);
-  render();
+  // Errors from email links arrive in the URL, e.g. an expired confirmation link.
+  const params = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
+  if (params.get('error_description')) {
+    authUi.err = params.get('error_description').replace(/\+/g, ' ');
+    history.replaceState(null, '', location.pathname);
+  }
+  Cloud.onAuth((event, s) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      user = null;
+      authUi.mode = 'newpass'; authUi.err = ''; authUi.msg = '';
+      showAuth();
+      return;
+    }
+    if (event === 'SIGNED_OUT' && user) { signOut(); return; }
+    if (s && s.user && authUi.mode !== 'newpass' && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+      // Defer: Supabase recommends not awaiting other calls inside this callback.
+      setTimeout(() => enterApp(s.user), 0);
+    }
+  });
+  const s = await Cloud.session();
+  if (/access_token|type=/.test(location.hash)) history.replaceState(null, '', location.pathname);
+  if (!s && !user) showAuth();
 })();

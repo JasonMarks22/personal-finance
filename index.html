@@ -3,12 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://yadvfflavzxbxtzjwpsy.supabase.co wss://yadvfflavzxbxtzjwpsy.supabase.co; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
   <title>Personal Finance</title>
-  <meta name="description" content="Budget maker and tracker, bank statement import and net worth calculator. Runs entirely on your computer.">
+  <meta name="description" content="Budget maker and tracker, bank statement import and net worth calculator.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230e7a5a'/><path d='M9 21l5-6 4 3 5-7' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
   <link rel="stylesheet" href="css/styles.css">
 </head>
-<body>
+<body class="signed-out">
   <aside class="side">
     <a class="brand" href="#dashboard"><span class="logo" aria-hidden="true"></span>Personal Finance</a>
     <nav class="nav" aria-label="Main">
@@ -17,16 +20,20 @@
       <a href="#import" data-view="import">Import</a>
       <a href="#budget" data-view="budget">Budget</a>
       <a href="#networth" data-view="networth">Net worth</a>
-      <a href="#data" data-view="data">Data & backup</a>
+      <a href="#data" data-view="data">Account & data</a>
     </nav>
     <a class="save-status" id="save-status" href="#data"></a>
   </aside>
   <main id="app" tabindex="-1"></main>
+  <div id="auth"><p class="muted loading">Loading…</p></div>
   <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="loading">This app needs JavaScript turned on.</p></noscript>
 
+  <script src="vendor/supabase-2.120.1.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/categorize.js"></script>
   <script src="js/importers.js"></script>
-  <script src="js/storage.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
