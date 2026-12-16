@@ -10,8 +10,8 @@
   <meta name="description" content="Budget maker and tracker, bank statement import and net worth calculator.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='4' fill='%231d5c3b'/><rect x='8' y='10' width='16' height='4' fill='%23f7faf6'/><rect x='8' y='18' width='16' height='4' fill='%23f7faf6'/></svg>">
   <link rel="preload" href="vendor/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/styles.css">
-  <script src="js/theme.js"></script>
+  <link rel="stylesheet" href="css/styles.css?v=20261216c">
+  <script src="js/theme.js?v=20261216c"></script>
 </head>
 <body class="signed-out">
   <aside class="side">
@@ -24,7 +24,7 @@
       <a href="#networth" data-view="networth">Net worth</a>
       <a href="#data" data-view="data">Account & data</a>
     </nav>
-    <div class="theme-switch" role="group" aria-label="Colours"><button type="button" data-theme-choice="light" aria-pressed="false">Light</button><button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button><button type="button" data-theme-choice="auto" aria-pressed="false" title="Match this device's setting">Auto</button></div>
+    <div data-theme-slot></div>
     <a class="save-status" id="save-status" href="#data"></a>
   </aside>
   <main id="app" tabindex="-1"></main>
@@ -33,10 +33,10 @@
   <noscript><p class="loading">This app needs JavaScript turned on.</p></noscript>
 
   <script src="vendor/supabase-2.120.1.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/categorize.js"></script>
-  <script src="js/importers.js"></script>
-  <script src="js/cloud.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js?v=20261216c"></script>
+  <script src="js/categorize.js?v=20261216c"></script>
+  <script src="js/importers.js?v=20261216c"></script>
+  <script src="js/cloud.js?v=20261216c"></script>
+  <script src="js/app.js?v=20261216c"></script>
 </body>
 </html>
