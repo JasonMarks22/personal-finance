@@ -1,6 +1,6 @@
 # Personal Finance
 
-An all-in-one personal finance app: budget maker & tracker, bank statement import and net worth calculator. You sign in to see your data from any device.
+An all-in-one personal finance app: budget maker & tracker, bank statement import and net worth calculator. No account is needed to use it; create one when you want your data saved and available on any device.
 
 **Open the app:** https://jasonmarks22.github.io/personal-finance/
 
@@ -17,7 +17,9 @@ An all-in-one personal finance app: budget maker & tracker, bank statement impor
 
 ## First-time setup
 
-1. Open the app link and choose **First time here? Create your account**.
+You can use everything straight away without an account. Until you sign in, your data is kept only in that browser (localStorage) and the app says so in the sidebar.
+
+1. To save it, open **Account & data** and choose **Create account**. Anything you entered without an account moves into the new account.
 2. Use any address in email format (email confirmation is off) and a password of at least 10 characters. You're signed straight in.
 3. Up to **10** accounts can exist; after that the database refuses new sign-ups. Each person sees only their own data.
 
@@ -26,7 +28,7 @@ An all-in-one personal finance app: budget maker & tracker, bank statement impor
 | Protection | How |
 | --- | --- |
 | Only you can read your data | Postgres row-level security: every query is limited to the signed-in user's own row. Anonymous visitors get "permission denied". |
-| No one else can sign up | A database trigger refuses every account after the first one. |
+| No one else can sign up | A database trigger refuses new accounts once 10 exist. |
 | No secrets in this repo | The app only contains Supabase's *publishable* key, which is designed to be public. RLS does the protecting. Never add a `service_role` / secret key. |
 | Script injection (XSS) blocked | Everything displayed is HTML-escaped, and a strict Content-Security-Policy only allows scripts that ship with the app. No inline scripts and no third-party CDNs; `supabase-js` is vendored in `vendor/`, verified against the npm registry checksum. |
 | Unattended screens | Automatic sign-out after 30 minutes of inactivity. Signing out clears your data from the page. |

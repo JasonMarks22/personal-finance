@@ -66,10 +66,31 @@ function migrate(s) {
 
 let state = defaultState();
 let user = null; // signed-in Supabase user
+let guest = false; // using the app without an account: data stays in this browser only
+const GUEST_KEY = 'pf-guest-data';
+const inApp = () => !!(user || guest);
 const freshUi = () => ({ view: 'dashboard', month: thisMonth(), filter: { q: '', cat: '', month: '' }, pending: null, queue: [], suggestion: null, justImported: 0, lastAccount: '' });
 let ui = freshUi();
 
-function save() { Cloud.save(state); render(); }
+const hasData = s => !!(s && ((Array.isArray(s.transactions) && s.transactions.length) || (Array.isArray(s.accounts) && s.accounts.length)));
+function loadGuest() {
+  try { return JSON.parse(localStorage.getItem(GUEST_KEY)); } catch (e) { return null; }
+}
+function clearGuest() {
+  try { localStorage.removeItem(GUEST_KEY); } catch (e) { /* nothing stored */ }
+}
+// Signed in: save to the account. Without an account: keep a copy in this browser.
+function persist() {
+  if (user) { Cloud.save(state); return; }
+  if (!guest) return;
+  try {
+    if (hasData(state) || state.rules.length) localStorage.setItem(GUEST_KEY, JSON.stringify(state));
+    else clearGuest();
+  } catch (e) {
+    toast('This browser won\'t keep your data. Create an account to save it.');
+  }
+}
+function save() { persist(); render(); }
 
 function toast(msg) {
   const el = $('#toast');
@@ -165,6 +186,10 @@ function bar(pct, over) {
 }
 
 function banner() {
+  if (guest) {
+    return hasData(state) ? `<div class="banner"><span>You're using the app without an account, so your data is kept only in this browser. Create a free account to save it and open it on any device.</span>
+      <span class="actions"><button class="btn primary" data-action="show-auth" data-mode="signup">Create account</button><button class="btn" data-action="show-auth" data-mode="signin">Sign in</button></span></div>` : '';
+  }
   const st = Cloud.status();
   if (st === 'conflict') {
     return `<div class="banner warn" role="alert"><span>Your data was changed in another tab or on another device. Reload to get the latest version. Your most recent change here was not saved.</span>
@@ -173,8 +198,7 @@ function banner() {
   if (st === 'error' || st === 'offline') {
     return `<div class="banner warn" role="alert"><span>${st === 'offline' ? 'You are offline.' : 'Saving failed.'} Your changes will save when the connection is back. Keep this tab open.</span></div>`;
   }
-  const hasData = state.transactions.length || state.accounts.length;
-  if (hasData && daysSince(state.lastExport) > 30) {
+  if (hasData(state) && daysSince(state.lastExport) > 30) {
     return `<div class="banner"><span>Your data is safely saved to your account. Once a month it's worth also downloading a backup, for example into your Google Drive folder.</span>
       <button class="btn" data-action="export">Download backup</button></div>`;
   }
@@ -195,7 +219,7 @@ function welcome() {
       <a class="btn primary" href="#import">Import a statement</a>
       <a class="btn" href="#networth">Add accounts for net worth</a>
     </div>
-    <p class="muted small">Your data is private to your account. Only you can see it.</p>
+    <p class="muted small">${guest ? 'No account needed. Try everything first; <button class="link-btn" data-action="show-auth" data-mode="signup">create an account</button> when you want to save your data.' : 'Your data is private to your account. Only you can see it.'}</p>
   </section>`;
 }
 
@@ -500,8 +524,12 @@ function networthView() {
 
 function dataView() {
   const last = Cloud.lastSaved();
-  return `<header class="view-head"><h1>Account & data</h1></header>
-  <section class="card">
+  const account = guest ? `<section class="card">
+    <h2>Save your data</h2>
+    <p class="status-line"><i class="dot warn"></i><span>You're not signed in. Your data is kept only in this browser on this device.</span></p>
+    <p class="muted small">Create a free account to save everything to your private database and open it on any device. What you've entered so far moves into the new account. On a shared computer, erase your data when you're done, because anyone using this browser can see it.</p>
+    <div class="actions"><button class="btn primary" data-action="show-auth" data-mode="signup">Create account</button><button class="btn" data-action="show-auth" data-mode="signin">Sign in</button></div>
+  </section>` : `<section class="card">
     <h2>Your account</h2>
     <p class="status-line"><i class="dot ok"></i><span>Signed in as <b>${esc(user && user.email)}</b>.${last ? ` Last saved at ${last.toLocaleTimeString()}.` : ''}</span></p>
     <p class="muted small">Your data is stored in your private database and saved automatically after every change. Only your login can read it. You're signed out automatically after ${window.APP_CONFIG.idleMinutes} minutes of inactivity.</p>
@@ -514,7 +542,9 @@ function dataView() {
       <label class="grow">Repeat new password<input type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>
       <button class="btn primary">Change password</button>
     </form>
-  </section>
+  </section>`;
+  return `<header class="view-head"><h1>Account & data</h1></header>
+  ${account}
   <section class="card">
     <h2>Backups</h2>
     <p>Download a copy of everything as one file. Saving it into your Google Drive folder gives you a second copy that doesn't depend on the database. ${state.lastExport ? `Last backup: ${new Date(state.lastExport).toLocaleDateString()}.` : 'No backups yet.'}</p>
@@ -536,7 +566,7 @@ function dataView() {
   </section>
   <section class="card danger">
     <h2>Erase everything</h2>
-    <p>Permanently deletes all transactions, budgets and accounts from your account. Download a backup first if you might want them back.</p>
+    <p>Permanently deletes all transactions, budgets and accounts${guest ? ' from this browser' : ' from your account'}. Download a backup first if you might want them back.</p>
     <button class="btn danger" data-action="erase">Erase all data</button>
   </section>`;
 }
@@ -544,6 +574,10 @@ function dataView() {
 const VIEWS = { dashboard, transactions: transactionsView, import: importView, budget: budgetView, networth: networthView, data: dataView };
 
 function renderStatus() {
+  if (guest) {
+    $('#save-status').innerHTML = '<i class="dot warn"></i>Saved in this browser only';
+    return;
+  }
   const st = Cloud.status();
   const text = { saved: 'All changes saved', saving: 'Saving…', error: 'Not saved, retrying', offline: 'Offline, not saved', conflict: 'Reload needed' }[st];
   $('#save-status').innerHTML = `<i class="dot ${st === 'saved' ? 'ok' : 'warn'}"></i>${text}`;
@@ -607,7 +641,7 @@ function doImport() {
   ui.justImported += fresh.length;
   ui.lastAccount = p.account;
   if (dates.length) ui.month = dates[dates.length - 1].slice(0, 7);
-  Cloud.save(state);
+  persist();
   toast(`Imported ${fresh.length} transactions from ${p.fileName}.`);
   nextFile();
 }
@@ -626,7 +660,7 @@ function setCategory(id, category) {
       if (t !== tx && !t.manual && Cat.merchantKey(t.desc) === key && t.category !== category) { t.category = category; n++; }
     }
   }
-  Cloud.save(state);
+  persist();
   if (n) {
     toast(`Also moved ${n} other "${key}" transaction${n === 1 ? '' : 's'} to ${category}.`);
     $('#tx-table').innerHTML = txTable();
@@ -656,7 +690,7 @@ function editTransaction(el, id, field) {
   } else if (field === 'account') {
     tx.account = v;
   } else return;
-  Cloud.save(state);
+  persist();
 }
 
 function renameCategory(el, oldName) {
@@ -707,7 +741,7 @@ document.addEventListener('click', e => {
     case 'clear-filters': ui.filter = { q: '', cat: '', month: '' }; render(); break;
     case 'del-tx': {
       state.transactions = state.transactions.filter(t => t.id !== el.dataset.id);
-      Cloud.save(state);
+      persist();
       $('#tx-table').innerHTML = txTable();
       break;
     }
@@ -765,6 +799,8 @@ document.addEventListener('click', e => {
     case 'reload': location.reload(); break;
     case 'sign-out': guard(() => signOut()); break;
     case 'auth-mode': authUi.mode = el.dataset.mode; authUi.msg = ''; authUi.err = ''; renderAuth(); break;
+    case 'show-auth': authUi.mode = el.dataset.mode || 'signin'; authUi.msg = ''; authUi.err = ''; showAuth(); break;
+    case 'guest': backToGuest(); break;
     case 'erase': {
       if (prompt('This permanently deletes all your transactions, budgets and accounts. Type ERASE to confirm.') !== 'ERASE') return;
       state = defaultState();
@@ -790,7 +826,7 @@ document.addEventListener('change', e => {
     const v = el.value.trim();
     if (!a) return;
     if (!v) { el.value = a[d.field]; toast('An account needs a name.'); return; }
-    if (d.field === 'name' || d.field === 'group') { a[d.field] = v; Cloud.save(state); }
+    if (d.field === 'name' || d.field === 'group') { a[d.field] = v; persist(); }
   } else if (d.rule) {
     const r = state.rules[+d.rule];
     if (!r) return;
@@ -799,7 +835,7 @@ document.addEventListener('change', e => {
       if (!m) { el.value = r.match; toast('A rule needs some text to match.'); return; }
       r.match = m; el.value = m;
     } else if (d.field === 'category') r.category = el.value;
-    Cloud.save(state);
+    persist();
   } else if (d.filter) { ui.filter[d.filter] = el.value; $('#tx-table').innerHTML = txTable(); }
   else if (d.budget) {
     const c = state.categories.find(x => x.name === d.budget);
@@ -846,7 +882,7 @@ document.addEventListener('submit', e => {
     guard(async () => { await Cloud.updatePassword(v.password); f.reset(); toast('Password changed.'); });
     return;
   }
-  if (!user) return;
+  if (!inApp()) return;
   if (f.id === 'add-tx') {
     const amount = round2(Math.abs(+v.amount) * (v.dir === 'in' ? 1 : -1));
     state.transactions.push({ id: uid(), date: v.date, desc: v.desc.trim(), amount, category: v.category, account: 'Manual', fp: `manual|${uid()}`, manual: true });
@@ -878,7 +914,7 @@ document.addEventListener('drop', e => {
 });
 
 function route() {
-  if (!user) return;
+  if (!inApp()) return;
   const v = location.hash.slice(1);
   ui.view = VIEWS[v] ? v : 'dashboard';
   if (ui.view !== 'import') ui.justImported = 0;
@@ -932,7 +968,8 @@ function renderAuth() {
     <form id="auth-form" class="auth-form">${fields}
       <button class="btn primary" ${authUi.busy ? 'disabled' : ''}>${authUi.busy ? 'Please wait…' : submit}</button>
     </form>
-    <div class="auth-links">${links}</div>
+    <div class="auth-links">${links}${m === 'newpass' ? '' : `<button type="button" class="link-btn" data-action="guest">${guest ? 'Back to the app without signing in' : 'Use the app without an account'}</button>`}</div>
+    ${m === 'signup' && hasData(guest ? state : loadGuest()) ? '<p class="muted small">What you entered without an account moves into your new account.</p>' : ''}
     ${Theme.switchHtml()}
   </div>`;
 }
@@ -975,11 +1012,20 @@ async function enterApp(u, afterNewPassword) {
   if (user && user.id === u.id) return;
   if (authUi.mode === 'newpass' && !afterNewPassword) return; // finish setting the new password first
   user = u;
+  guest = false;
   document.body.classList.remove('signed-out');
   $('#auth').innerHTML = '';
   $('#app').innerHTML = '<p class="muted loading">Loading your data…</p>';
+  let moved = false;
   try {
-    const data = await Cloud.load(u.id);
+    let data = await Cloud.load(u.id);
+    // Anything entered without an account moves into the account.
+    const local = loadGuest();
+    if (hasData(local)) {
+      moved = !hasData(data) || confirm('You entered data on this device without an account, but your account already has data.\n\nOK: replace your account\'s data with what you entered on this device.\nCancel: keep your account\'s data and delete the copy on this device.');
+      if (moved) data = local;
+      else clearGuest();
+    }
     state = migrate(data);
   } catch (e) {
     console.error(e);
@@ -988,11 +1034,35 @@ async function enterApp(u, afterNewPassword) {
   }
   ui = freshUi();
   route();
+  if (moved) {
+    Cloud.save(state);
+    await Cloud.flush();
+    // Only drop the browser copy once the account has it.
+    if (Cloud.status() === 'saved') { clearGuest(); toast('Your data is now saved to your account.'); }
+  }
+}
+
+// Use the app without an account. Data is kept in this browser until the person signs in.
+function enterGuest() {
+  user = null;
+  guest = true;
+  state = migrate(loadGuest());
+  ui = freshUi();
+  document.body.classList.remove('signed-out');
+  $('#auth').innerHTML = '';
+  route();
+}
+function backToGuest() {
+  if (!guest) { enterGuest(); return; }
+  document.body.classList.remove('signed-out');
+  $('#auth').innerHTML = '';
+  route();
 }
 
 async function signOut(reason) {
   await Cloud.signOut();
   user = null;
+  guest = false;
   state = defaultState(); // drop the data from memory
   ui = freshUi();
   authUi.mode = 'signin';
@@ -1020,7 +1090,7 @@ setInterval(() => {
   }
   Cloud.onAuth((event, s) => {
     if (event === 'PASSWORD_RECOVERY') {
-      user = null;
+      user = null; guest = false;
       authUi.mode = 'newpass'; authUi.err = ''; authUi.msg = '';
       showAuth();
       return;
@@ -1033,5 +1103,6 @@ setInterval(() => {
   });
   const s = await Cloud.session();
   if (/access_token|type=/.test(location.hash)) history.replaceState(null, '', location.pathname);
-  if (!s && !user) showAuth();
+  // No account needed: start straight in the app unless a sign-in link needs attention.
+  if (!s && !user && authUi.mode !== 'newpass') { if (authUi.err) showAuth(); else enterGuest(); }
 })();
